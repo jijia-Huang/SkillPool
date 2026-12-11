@@ -312,6 +312,26 @@ def test_a_worktree_keeps_its_main_checkouts_memory():
     assert "git worktree" not in hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(main)})["additionalContext"]
 
 
+def test_where_names_a_profiles_memory_for_a_folder_without_making_it(capsys):
+    home = fresh_home()
+    app = project(home)
+    quiet(sp.cmd_new, "docs", "Docs work", None)
+    prof = sp.get_profile("docs")
+    capsys.readouterr()
+    assert sp.main(["where", "docs", str(app / "src")]) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got["project_memory"] == str(sp.memory_dir(prof, app))
+    assert got["global_memory"] == str(sp.global_memory_dir(prof))
+    assert got["claude_md"] == str(prof["dir"] / "CLAUDE.md")
+    assert got["folder"] == str(app)
+    assert not sp.memory_dir(prof, app).exists()
+    try:
+        sp.main(["where", "nope", str(app)])
+        raise AssertionError("an unknown profile is an error")
+    except sp.UserError:
+        pass
+
+
 def test_cross_project_memory_is_an_index_every_project_gets():
     home = fresh_home()
     app = project(home)

@@ -19,6 +19,7 @@ Switching profile = point the link elsewhere, tell the hook (AGENT_PROFILE) and 
     skillpool show <profile> [--json]      what a profile does here, without launching
     skillpool show --draft <file.json> --name N
     skillpool check [<profile>]            start claude headless and read what really loaded
+    skillpool where <profile> [<folder>]   JSON: where that profile keeps its memory for a folder (default: here)
     skillpool new <name> [--description D] [--when W]
     skillpool save <draft.json|draft.md> [--name N] [--force]
     skillpool rm <profile> [--force]
@@ -68,7 +69,7 @@ INDEX_START = "<!-- skillpool:memory-index:start -->"
 INDEX_END = "<!-- skillpool:memory-index:end -->"
 MEMORY_HEADING = "## 跨專案記憶"
 GLOBAL_MEMORY = "_global"  # memory/_global/: the profile's cross-project memory; project keys never start with "_"
-SUBCOMMANDS = {"list", "show", "check", "new", "save", "rm", "pool", "agents", "session", "hook", "install-shim",
+SUBCOMMANDS = {"list", "show", "check", "where", "new", "save", "rm", "pool", "agents", "session", "hook", "install-shim",
                "help"}
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"]
@@ -1197,6 +1198,21 @@ def cmd_check(name: str | None, cwd: Path, as_json: bool) -> int:
 # ---------------------------------------------------------------- list / show / new
 
 
+def cmd_where(name: str, folder: Path) -> int:
+    """Where a profile keeps its memory for a folder, for programs (a scheduled consolidation writing into
+    it): the project's memory folder (a worktree's is its main checkout's), the one every project shares,
+    and the profile's CLAUDE.md. Nothing is created."""
+    profile = get_profile(name)
+    out(json.dumps({
+        "profile": profile["name"],
+        "folder": str(memory_root(folder)),
+        "project_memory": str(memory_dir(profile, folder)),
+        "global_memory": str(global_memory_dir(profile)),
+        "claude_md": str(profile["dir"] / "CLAUDE.md"),
+    }))
+    return 0
+
+
 def cmd_list(as_json: bool) -> int:
     profiles = load_profiles()
     rows = [{"name": p["name"], "path": fwd(p["dir"]), "errors": p["errors"],
@@ -1635,6 +1651,10 @@ def main(argv: list[str]) -> int:
             return cmd_show(rest[0], cwd, as_json)
         if first == "check":
             return cmd_check(rest[0] if rest else None, cwd, as_json)
+        if first == "where":
+            if len(rest) not in (1, 2):
+                raise UserError("usage: skillpool where <profile> [<folder>]")
+            return cmd_where(rest[0], Path(os.path.abspath(rest[1])) if len(rest) == 2 else cwd)
         if first == "new":
             desc, when = take_value(rest, "--description"), take_value(rest, "--when")
             if len(rest) != 1:
