@@ -21,9 +21,10 @@ A Claude Code plugin that turns your skills, instructions and memory into switch
 ~/.claude/skillpool/
   pool/<skill>/                      池子：只在某些工作用的 skill（從 ~/.claude/skills 搬過來）
   profiles/<name>/
-    CLAUDE.md                        規則 + 跨專案記憶 + 記憶索引（SkillPool 維護的區塊）
+    CLAUDE.md                        規則 + 一句話的偏好與糾正 + 記憶索引（SkillPool 維護的區塊）
     profile.json                     skill、plugin、MCP、model 等開關
     .claude/skills/<skill>           連到池子的捷徑，或只給這個 profile 用的 skill
+    memory/_global/MEMORY.md         這個 profile 在所有專案都適用的記憶
     memory/<project-key>/MEMORY.md   這個 profile 在某個專案的記憶
   sessions/<id>                      每個 session 一個捷徑，指向它目前用的 profile
 ```
@@ -31,7 +32,7 @@ A Claude Code plugin that turns your skills, instructions and memory into switch
 - **疊加，不取代**：全域的 CLAUDE.md 和 `~/.claude/skills` 照常載入，專案的 CLAUDE.md 和 skill 也照常載入。所以全域只留每個 session 都要的東西，其他的搬進池子，由 profile 加回來。
 - **skill：一個 session 一個捷徑**。Claude Code 把 `sessions/<id>` 當成額外的工作目錄（`--add-dir`），讀它的 `.claude/skills`。切換 profile 就是把捷徑改指到另一個 profile 資料夾，再壓縮一次對話。
 - **規則與記憶：由 hook 送進對話**。plugin 的 `SessionStart` hook（`skillpool hook session-start`）在 session 開始、每次壓縮後、`/clear` 後，把 profile 的 CLAUDE.md、這個專案的 `MEMORY.md` 和記憶規則放進對話，所以壓縮之後也不會不見。
-- **記憶是 profile 自己的，不用 Claude Code 原生的記憶**（原生的按資料夾存）。跨專案的經驗寫在 profile 的 CLAUDE.md「## 跨專案記憶」；特定專案的寫在 `memory/<project-key>/`（一個事實一個檔，`MEMORY.md` 是索引）。git worktree 用它主資料夾的記憶（例如 `D:\TMD\Game-wt-x` 用 `D:\TMD\Game` 的），worktree 刪掉後學到的東西還在；submodule 照舊算自己的專案。用 profile 時原生記憶會被關掉，寫進原生記憶資料夾的動作也會被擋下。模型可以直接寫記憶；改規則區或 profile.json 要先給你看 diff（mod 會擋直接修改）。
+- **記憶是 profile 自己的，不用 Claude Code 原生的記憶**（原生的按資料夾存）。記憶分兩層，格式一樣（一個事實一個檔，`MEMORY.md` 是索引）：換個資料夾也用得到的寫在 `memory/_global/`，特定專案的寫在 `memory/<project-key>/`。每個 session 都會載入這兩份索引，內容要用時才讀。每次都要記著、一句話講得完的偏好與糾正，寫在 profile 的 CLAUDE.md「## 跨專案記憶」。git worktree 用它主資料夾的記憶（例如 `D:\TMD\Game-wt-x` 用 `D:\TMD\Game` 的），worktree 刪掉後學到的東西還在；submodule 照舊算自己的專案。用 profile 時原生記憶會被關掉，寫進原生記憶資料夾的動作也會被擋下。模型可以直接寫記憶；改規則區或 profile.json 要先給你看 diff（mod 會擋直接修改）。
 
 ## 安裝
 
@@ -125,7 +126,9 @@ python SkillPool/scripts/skillpool.py install-shim
 }
 ```
 
-`CLAUDE.md`：這個 profile 的規則、`## 跨專案記憶`，以及 SkillPool 維護的記憶索引區塊。
+`CLAUDE.md`：這個 profile 的規則、`## 跨專案記憶`（一句話的偏好與糾正），以及 SkillPool 維護的記憶索引區塊。
+
+`memory/_global/`：在所有專案都適用的記憶（工具和平台的用法、流程、通用的坑），格式和專案記憶一樣，索引在每個專案的 session 都會載入。
 
 完整欄位說明在 [`skills/profile/SKILL.md`](skills/profile/SKILL.md)。
 

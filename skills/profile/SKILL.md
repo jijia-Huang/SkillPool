@@ -6,7 +6,7 @@ argument-hint: "[list | show <name> | new <name> <需求> | edit <name> <改什�
 
 # SkillPool Profile
 
-profile 是一個資料夾，疊加在使用者的全域設定和專案設定上面：它自己的 CLAUDE.md（規則與跨專案記憶）、每個專案的記憶、從池子挑的 skill，再加上 plugin／MCP／model 這些開關。同一個資料夾可以同時開好幾個用不同 profile 的 session。
+profile 是一個資料夾，疊加在使用者的全域設定和專案設定上面：它自己的 CLAUDE.md（規則與一句話的偏好）、跨專案和每個專案的記憶、從池子挑的 skill，再加上 plugin／MCP／model 這些開關。同一個資料夾可以同時開好幾個用不同 profile 的 session。
 
 profile 的 CLAUDE.md、這個專案的 `MEMORY.md` 和記憶規則，由 SkillPool 的 `SessionStart` hook 在 session 開始、壓縮後、`/clear` 後送進對話。用 profile 時 Claude Code 原生的記憶不用（原生的按資料夾存），寫進 `~/.claude/projects/*/memory/` 會被擋下。
 
@@ -14,9 +14,10 @@ profile 的 CLAUDE.md、這個專案的 `MEMORY.md` 和記憶規則，由 SkillP
 ~/.claude/skillpool/
   pool/<skill>/                      池子：專用 skill 的本體（從 ~/.claude/skills 搬過來）
   profiles/<name>/
-    CLAUDE.md                        規則 + 跨專案記憶 + 記憶索引（SkillPool 維護的區塊）
+    CLAUDE.md                        規則 + 一句話的偏好與糾正 + 記憶索引（SkillPool 維護的區塊）
     profile.json                     skill、plugin、MCP、model 等開關
     .claude/skills/<skill>           連到池子的捷徑，或只給這個 profile 用的 skill 實體
+    memory/_global/MEMORY.md         這個 profile 在所有專案都適用的記憶
     memory/<project-key>/MEMORY.md   這個 profile 在某個專案的記憶
   sessions/<id>                      每個 session 一個捷徑，指向它目前用的 profile
 ```

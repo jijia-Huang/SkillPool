@@ -12,7 +12,7 @@
 | 3 | **全部走 add-dir**：每個 session 加入一個連結 `sessions/<id>`，連結指向 profile 資料夾；切換 = 改連結目標 + 壓縮 |
 | 4 | skill 池：專用 skill 搬進池子，profile 用 junction 從池子挑；全域只留常駐 skill |
 | 5 | plugin 不搬進池子，由 profile 開關整個 plugin |
-| 6 | 記憶：跨專案的寫在 profile 的 CLAUDE.md，特定專案的寫在 `memory/<project-key>/`；CLAUDE.md 裡有自動維護的記憶索引 |
+| 6 | 記憶：跨專案的寫在 `memory/_global/`，特定專案的寫在 `memory/<project-key>/`，兩者都是一個事實一個檔＋`MEMORY.md` 索引；一句話的偏好與糾正寫在 profile 的 CLAUDE.md；CLAUDE.md 裡有自動維護的記憶索引 |
 | 7 | 寫入權限：記憶模型可以直接寫；規則區與 `profile.json` 修改要先給使用者看 diff，mod 擋直接修改 |
 | 8 | 專案自己的 skill 全部保留 |
 | 9 | 專案 `.mcp.json`：profile 可設定用或不用，預設用 |
@@ -24,7 +24,7 @@
 | 15 | **只有使用者層 profile**：拿掉專案層 profile（`<project>/.claude/skillpool/profiles/`） |
 | 16 | 環境變數 `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`：SkillPool 安裝步驟（`install-shim`）詢問使用者同意後寫入 `~/.claude/settings.json` 的 `env`，先備份；`skillpool` 啟動時另外直接帶給子行程 |
 | 17 | session 連結在 session 結束時刪除，當機留下的下次啟動時清掉 |
-| 18 | **記憶完全由 SkillPool 自己管**（參考 mempalace 的分層）：profile 的 CLAUDE.md（L0 身分與規則、跨專案記憶）＋這個專案的 `MEMORY.md`（L1）由傳統 `SessionStart` hook 在開始／壓縮後／`/clear` 後送進對話；L2 各記憶檔照索引按需讀；L3 搜尋之後再做。原生記憶在 profile session 關閉並擋寫。因此不再需要全域環境變數（取代 #16） |
+| 18 | **記憶完全由 SkillPool 自己管**（參考 mempalace 的分層）：profile 的 CLAUDE.md（L0 身分與規則、一句話的偏好）＋跨專案和這個專案的 `MEMORY.md`（L1）由傳統 `SessionStart` hook 在開始／壓縮後／`/clear` 後送進對話；L2 各記憶檔照索引按需讀；L3 搜尋之後再做。原生記憶在 profile session 關閉並擋寫。因此不再需要全域環境變數（取代 #16） |
 
 ## 2. 分層模型
 
@@ -41,14 +41,15 @@
 ~/.claude/skillpool/
   pool/<skill>/                       ← 池子：skill 本體
   profiles/<name>/                    ← 一個 profile 一個資料夾
-    CLAUDE.md                         ← 規則 + 跨專案記憶 + 記憶索引（自動維護區塊）
+    CLAUDE.md                         ← 規則 + 一句話的偏好與糾正 + 記憶索引（自動維護區塊）
     profile.json                      ← plugin、MCP、model、effort、memory、agent 等開關
     .claude/skills/<skill>            ← junction 到 pool/<skill>/；只給這個 profile 用的也可以直接放實體
+    memory/_global/MEMORY.md …        ← 所有專案共用的記憶
     memory/<project-key>/MEMORY.md …  ← 每個專案一份記憶
   sessions/<session-id>               ← junction，指向目前使用的 profiles/<name>/
 ```
 
-`project-key`：專案根目錄路徑把非英數字元換成 `-`（`D:\Tool\App` → `D--Tool-App`）。
+`project-key`：專案根目錄路徑把非英數字元換成 `-`（`D:\Tool\App` → `D--Tool-App`），所以不會跟 `_global` 撞名。
 
 ## 4. profile 資料夾內容
 
@@ -59,7 +60,7 @@
 用途、規則、做事方式……（規則區：修改要給使用者看 diff）
 
 ## 跨專案記憶
-這個 profile 在所有專案都適用的經驗（模型直接更新）
+每次都要記著、一句話講得完的偏好與糾正（模型直接更新）；其他跨專案的經驗在 memory/_global/
 
 <!-- skillpool:memory-index:start -->
 - D--Tool-App：memory/D--Tool-App/MEMORY.md（最後使用 2026-10-20）
@@ -163,7 +164,7 @@ herdr-commander 不改；它開的 worker 是一般 session，worker 用哪個 p
 
 ## 8. 記憶
 
-- 跨專案記憶：profile CLAUDE.md 的「## 跨專案記憶」，模型直接更新。
+- 跨專案記憶：`profiles/<name>/memory/_global/`，跟專案記憶一樣一個事實一個檔，`MEMORY.md` 索引在每個專案的 session 都載入，內容按需讀。判斷方法：在別的專案資料夾開 session 會需要嗎？會就是跨專案。原本全放在 CLAUDE.md「## 跨專案記憶」，每次整份載入，工具用法這類長內容一多就膨脹，所以那一節只留一句話的偏好與糾正。
 - 專案記憶：`profiles/<name>/memory/<project-key>/`。project-key 取自專案資料夾；git worktree（`.git` 是指向 `<主資料夾>/.git/worktrees/<名字>` 的檔案）改取主資料夾，同一個專案的 worktree 共用一份記憶，刪掉 worktree 也不會留下孤兒記憶。submodule、bare repo 的 worktree、主資料夾已不在的 worktree 照舊用自己的資料夾。skill、`.mcp.json` 等其他設定還是看 worktree 本身。啟動時用 `autoMemoryDirectory` 讓 Claude Code 原生記憶寫到這裡（資料夾不存在會自動建立，已實測）。
 - 記憶索引：CLAUDE.md 標記區塊，每個專案一行（project-key、`MEMORY.md` 路徑、最後使用日期）。啟動、切換時更新。
 - 一般 session 中途切換：原生記憶位置不變，模型依索引讀寫該專案的記憶檔。

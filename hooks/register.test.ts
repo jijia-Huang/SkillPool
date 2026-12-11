@@ -108,6 +108,7 @@ test('the model keeps memory but not the rules of a profile', () => {
   expect(edit('- a fact', `${INDEX_START}`)).toContain('markers')
   expect(writeRefusal('claude.md', { kind: 'write' })).toContain('not rewritten whole')
   expect(writeRefusal('memory/k/memory.md', { kind: 'write' })).toBe(null)
+  expect(writeRefusal('memory/_global/tooling.md', { kind: 'write' })).toBe(null)
   expect(writeRefusal('profile.json', { kind: 'write' })).toContain('skillpool save')
 })
 

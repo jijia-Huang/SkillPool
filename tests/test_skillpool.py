@@ -312,6 +312,38 @@ def test_a_worktree_keeps_its_main_checkouts_memory():
     assert "git worktree" not in hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(main)})["additionalContext"]
 
 
+def test_cross_project_memory_is_an_index_every_project_gets():
+    home = fresh_home()
+    app = project(home)
+    other = home / "work" / "other"
+    (other / ".git").mkdir(parents=True)
+    quiet(sp.cmd_new, "docs", "Docs work", None)
+    prof = sp.get_profile("docs")
+    shared = sp.global_memory_dir(prof)
+    assert shared.parent == sp.memory_dir(prof, app).parent and shared != sp.memory_dir(prof, app)
+    assert not sp.project_key(app).startswith("_")  # no project can land in the shared folder
+
+    ctx = hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(app)})["additionalContext"]
+    assert shared.as_posix() in ctx  # the rules point at it even before it exists
+    shared.mkdir(parents=True)
+    (shared / "MEMORY.md").write_text("- [Tooling](tooling.md) - the shared codeword is medlar\n", encoding="utf-8")
+    (sp.memory_dir(prof, app)).mkdir(parents=True)
+    (sp.memory_dir(prof, app) / "MEMORY.md").write_text("- [Codeword](c.md) - the codeword is quince\n",
+                                                       encoding="utf-8")
+    in_app = hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(app)})["additionalContext"]
+    in_other = hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(other)})["additionalContext"]
+    assert "medlar" in in_app and "quince" in in_app
+    assert "medlar" in in_other and "quince" not in in_other
+    # cut like a project's index
+    (shared / "MEMORY.md").write_text("".join(f"- shared {i}\n" for i in range(250)), encoding="utf-8")
+    long_ctx = hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(other)})["additionalContext"]
+    assert "- shared 199" in long_ctx and "- shared 200" not in long_ctx
+    # the profile's index and a subagent both name it
+    sp.update_index(prof)
+    assert f"memory/{sp.GLOBAL_MEMORY}/" in (prof["dir"] / "CLAUDE.md").read_text(encoding="utf-8")
+    assert sp.GLOBAL_MEMORY in sp.claude_md_template("x")
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):
