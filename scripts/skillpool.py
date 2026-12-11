@@ -357,7 +357,8 @@ def index_block(profile: dict) -> str:
              "## 記憶索引（SkillPool 自動維護，請勿手動修改）",
              f"- 這個 profile 的資料夾：`{fwd(d)}`",
              "- 每個專案的記憶在 `memory/<project-key>/`，入口是那裡的 `MEMORY.md`。"
-             "project-key = 專案根目錄路徑把英數字以外的字元換成 `-`（`D:\\Tool\\App` → `D--Tool-App`）。",
+             "project-key = 專案根目錄路徑把英數字以外的字元換成 `-`（`D:\\Tool\\App` → `D--Tool-App`）；"
+             "git worktree 用它主資料夾的。",
              "- SkillPool 會在 session 開始、壓縮後和 `/clear` 後，把目前專案的 `MEMORY.md` 和記憶規則放進對話。",
              f"- 在所有專案都適用的經驗，寫在上面的「{MEMORY_HEADING[3:]}」。"]
     if rows:
