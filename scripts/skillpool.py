@@ -168,9 +168,42 @@ def project_root(cwd: Path) -> Path:
     return cwd
 
 
+def worktree_main(root: Path) -> Path | None:
+    """For a linked git worktree, the main checkout it belongs to; else None.
+
+    A linked worktree's .git is a file, `gitdir: <main>/.git/worktrees/<name>`. A submodule's is
+    `.../.git/modules/<name>` and stays a project of its own; so does a worktree of a bare
+    repository (no main checkout) and one whose main checkout is gone.
+    """
+    dot = root / ".git"
+    if not dot.is_file():
+        return None
+    try:
+        m = re.search(r"^gitdir:\s*(.+?)\s*$", dot.read_text(encoding="utf-8", errors="replace"), re.M)
+    except OSError:
+        return None
+    if not m:
+        return None
+    gitdir = Path(m.group(1))
+    if not gitdir.is_absolute():
+        gitdir = root / gitdir
+    gitdir = Path(os.path.normpath(gitdir))
+    if gitdir.parent.name.lower() != "worktrees" or gitdir.parent.parent.name.lower() != ".git":
+        return None
+    main = gitdir.parent.parent.parent
+    return main if (main / ".git").is_dir() else None
+
+
+def memory_root(cwd: Path) -> Path:
+    """The folder whose memory a session in cwd keeps: its project root, except that a git
+    worktree keeps its main checkout's, so what is learned there is read again after it is gone."""
+    root = project_root(cwd)
+    return worktree_main(root) or root
+
+
 def project_key(cwd: Path) -> str:
-    """The project's folder name in Claude Code's style: D:\\Tool\\App -> D--Tool-App."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(project_root(cwd)))
+    """The memory folder's name in Claude Code's style: D:\\Tool\\App -> D--Tool-App (a worktree's is its main checkout's)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(memory_root(cwd)))
 
 
 # ---------------------------------------------------------------- profiles
@@ -311,7 +344,7 @@ def note_project(profile: dict, cwd: Path) -> None:
     """Record that this profile was used in this project (the index lists it)."""
     f = projects_file(profile)
     data = scan.read_json(f) or {}
-    data[project_key(cwd)] = {"path": str(project_root(cwd)), "lastUsed": today()}
+    data[project_key(cwd)] = {"path": str(memory_root(cwd)), "lastUsed": today()}
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -984,6 +1017,11 @@ def session_context(profile: dict, cwd: Path, include_rules: bool = True) -> str
         parts.append("## 這個 profile 在其他專案的記憶（需要參考時再讀）\n" + "\n".join(
             f"- {v.get('path', k)}: `{fwd(profile['dir'] / 'memory' / k / 'MEMORY.md')}`" for k, v in others[:15]))
     parts.append(memory_rules(profile, mem))
+    root = project_root(cwd)
+    main = worktree_main(root)
+    if main is not None:
+        parts.append(f"- 這裡（`{fwd(root)}`）是 `{fwd(main)}` 的 git worktree，用的是主資料夾的記憶：worktree 刪掉後，"
+                     "主資料夾和其他 worktree 還讀得到。只跟這個 worktree 有關的（它的分支、暫時的狀態）不要寫進記憶。")
     return "\n\n".join(parts)
 
 

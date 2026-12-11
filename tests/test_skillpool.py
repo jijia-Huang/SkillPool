@@ -275,6 +275,43 @@ def test_hook_gives_the_profile_and_this_projects_memory():
     assert sp.resolve(prof, proj)["settings"]["autoMemoryEnabled"] is False
 
 
+def test_a_worktree_keeps_its_main_checkouts_memory():
+    home = fresh_home()
+    main = project(home)
+    quiet(sp.cmd_new, "docs", "Docs work", None)
+    prof = sp.get_profile("docs")
+
+    def linked(path: Path, gitdir: str) -> Path:
+        path.mkdir(parents=True)
+        (path / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+        return path
+
+    (main / ".git" / "worktrees" / "app-wt").mkdir(parents=True)
+    wt = linked(home / "work" / "app-wt", (main / ".git" / "worktrees" / "app-wt").as_posix())
+    (wt / "src").mkdir()
+    assert sp.worktree_main(wt) == main
+    assert sp.memory_dir(prof, wt) == sp.memory_dir(prof, main) == sp.memory_dir(prof, wt / "src")
+    assert sp.project_root(wt) == wt  # skills, .mcp.json and the rest still come from the worktree itself
+    sp.note_project(prof, wt)
+    assert json.loads(sp.projects_file(prof).read_text(encoding="utf-8"))[sp.project_key(main)]["path"] == str(main)
+
+    # a submodule, a bare repository's worktree and one whose main checkout is gone keep their own
+    sub = linked(main / "lib", "../.git/modules/lib")
+    assert sp.worktree_main(sub) is None and sp.memory_dir(prof, sub) != sp.memory_dir(prof, main)
+    (home / "bare.git" / "worktrees" / "x").mkdir(parents=True)
+    bare = linked(home / "work" / "bare-wt", (home / "bare.git" / "worktrees" / "x").as_posix())
+    gone = linked(home / "work" / "gone-wt", (home / "nowhere" / ".git" / "worktrees" / "y").as_posix())
+    assert sp.worktree_main(bare) is None and sp.worktree_main(gone) is None
+    assert sp.memory_root(gone) == gone
+
+    mem = sp.memory_dir(prof, main)
+    mem.mkdir(parents=True)
+    (mem / "MEMORY.md").write_text("- [Codeword](codeword.md) - the codeword is quince\n", encoding="utf-8")
+    ctx = hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(wt / "src")})["additionalContext"]
+    assert "quince" in ctx and "git worktree" in ctx and wt.as_posix() in ctx
+    assert "git worktree" not in hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(main)})["additionalContext"]
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

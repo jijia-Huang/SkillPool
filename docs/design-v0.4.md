@@ -164,7 +164,7 @@ herdr-commander 不改；它開的 worker 是一般 session，worker 用哪個 p
 ## 8. 記憶
 
 - 跨專案記憶：profile CLAUDE.md 的「## 跨專案記憶」，模型直接更新。
-- 專案記憶：`profiles/<name>/memory/<project-key>/`。啟動時用 `autoMemoryDirectory` 讓 Claude Code 原生記憶寫到這裡（資料夾不存在會自動建立，已實測）。
+- 專案記憶：`profiles/<name>/memory/<project-key>/`。project-key 取自專案資料夾；git worktree（`.git` 是指向 `<主資料夾>/.git/worktrees/<名字>` 的檔案）改取主資料夾，同一個專案的 worktree 共用一份記憶，刪掉 worktree 也不會留下孤兒記憶。submodule、bare repo 的 worktree、主資料夾已不在的 worktree 照舊用自己的資料夾。skill、`.mcp.json` 等其他設定還是看 worktree 本身。啟動時用 `autoMemoryDirectory` 讓 Claude Code 原生記憶寫到這裡（資料夾不存在會自動建立，已實測）。
 - 記憶索引：CLAUDE.md 標記區塊，每個專案一行（project-key、`MEMORY.md` 路徑、最後使用日期）。啟動、切換時更新。
 - 一般 session 中途切換：原生記憶位置不變，模型依索引讀寫該專案的記憶檔。
 

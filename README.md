@@ -31,7 +31,7 @@ A Claude Code plugin that turns your skills, instructions and memory into switch
 - **疊加，不取代**：全域的 CLAUDE.md 和 `~/.claude/skills` 照常載入，專案的 CLAUDE.md 和 skill 也照常載入。所以全域只留每個 session 都要的東西，其他的搬進池子，由 profile 加回來。
 - **skill：一個 session 一個捷徑**。Claude Code 把 `sessions/<id>` 當成額外的工作目錄（`--add-dir`），讀它的 `.claude/skills`。切換 profile 就是把捷徑改指到另一個 profile 資料夾，再壓縮一次對話。
 - **規則與記憶：由 hook 送進對話**。plugin 的 `SessionStart` hook（`skillpool hook session-start`）在 session 開始、每次壓縮後、`/clear` 後，把 profile 的 CLAUDE.md、這個專案的 `MEMORY.md` 和記憶規則放進對話，所以壓縮之後也不會不見。
-- **記憶是 profile 自己的，不用 Claude Code 原生的記憶**（原生的按資料夾存）。跨專案的經驗寫在 profile 的 CLAUDE.md「## 跨專案記憶」；特定專案的寫在 `memory/<project-key>/`（一個事實一個檔，`MEMORY.md` 是索引）。用 profile 時原生記憶會被關掉，寫進原生記憶資料夾的動作也會被擋下。模型可以直接寫記憶；改規則區或 profile.json 要先給你看 diff（mod 會擋直接修改）。
+- **記憶是 profile 自己的，不用 Claude Code 原生的記憶**（原生的按資料夾存）。跨專案的經驗寫在 profile 的 CLAUDE.md「## 跨專案記憶」；特定專案的寫在 `memory/<project-key>/`（一個事實一個檔，`MEMORY.md` 是索引）。git worktree 用它主資料夾的記憶（例如 `D:\TMD\Game-wt-x` 用 `D:\TMD\Game` 的），worktree 刪掉後學到的東西還在；submodule 照舊算自己的專案。用 profile 時原生記憶會被關掉，寫進原生記憶資料夾的動作也會被擋下。模型可以直接寫記憶；改規則區或 profile.json 要先給你看 diff（mod 會擋直接修改）。
 
 ## 安裝
 
