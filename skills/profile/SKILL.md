@@ -13,6 +13,7 @@ profile 的 CLAUDE.md、這個專案的 `MEMORY.md` 和記憶規則，由 SkillP
 ```
 ~/.claude/skillpool/
   pool/<skill>/                      池子：專用 skill 的本體（從 ~/.claude/skills 搬過來）
+  template/CLAUDE.md                 使用者自訂的預設 CLAUDE.md：新的 profile 從它開始（沒有就用內建的）
   profiles/<name>/
     CLAUDE.md                        規則 + 一句話的偏好與糾正 + 記憶索引（SkillPool 維護的區塊）
     profile.json                     skill、plugin、MCP、model 等開關
@@ -38,8 +39,10 @@ skillpool <子命令> ...
 | `show <name> [--json]` | 這個 profile 在目前資料夾會做什麼、實際的 claude 指令、警告、中途切換做不到的事。不啟動 claude |
 | `show --draft <profile.json 草稿> --name <name>` | 同上，看還沒存的草稿。有 warning 時 exit code 是 4 |
 | `check [<name>]` | 用 headless claude 實際載入一次（約 10 秒），列出真正載入的 skills、MCP、agents、plugins |
-| `new <name> [--description D] [--when W]` | 建立新的 profile 資料夾（profile.json、CLAUDE.md 範本、memory/） |
+| `new <name> [--description D] [--when W]` | 建立新的 profile 資料夾（profile.json、CLAUDE.md、memory/）。CLAUDE.md 從預設範本開始 |
 | `save <草稿.json\|草稿.md> [--name <name>] [--force]` | 存 profile.json 或 CLAUDE.md。見寫入規則 |
+| `template [--json]` | 預設 CLAUDE.md 範本在哪、是不是使用者自訂的；沒有自訂時把內建範本寫到 `text` 指的檔案，當草稿的起點 |
+| `save <草稿.md> --template [--force]` | 存使用者自訂的預設 CLAUDE.md。規則同 `save` |
 | `rm <name> [--force]` | 把 profile 資料夾整個移到備份區，並移除它產生的 subagent |
 | `pool [list]` | 池子裡有哪些 skill、各被哪些 profile 使用 |
 | `pool add <skill> [--force]` / `pool remove <skill> [--force]` | 把 skill 從 `~/.claude/skills` 搬進池子／搬回全域 |
@@ -51,6 +54,8 @@ skillpool <子命令> ...
 
 - **新的 profile 直接建**：`skillpool new <name> --description "..."`，或把 profile.json 草稿寫到 scratchpad 再 `skillpool save <草稿> --name <name>`。新的 profile.json 和新的 CLAUDE.md 直接寫入。
 - **修改既有的 profile.json 或 CLAUDE.md 規則區，要先給使用者看 diff**：用 `save`、**不加** `--force`。指令回 exit code 3，把 diff 寫到它印出的檔案路徑，不改任何東西。用 Read 讀 diff 檔，用 ```diff 區塊原樣貼給使用者，問要不要套用；使用者明確同意後才加 `--force` 重跑（會先備份到 `~/.claude/skillpool/backups/profiles/`）。改 CLAUDE.md 時，先 Read 現有的檔，在它的基礎上寫草稿 `.md`，再 `save <草稿.md> --name <name>`；記憶索引區塊由 SkillPool 自己更新，diff 不會顯示它。
+- **預設 CLAUDE.md 範本是使用者的設定**：每個新 profile 都要有的規則（例如共用的工作流程）寫在範本裡。改範本也要先給使用者看 diff：`skillpool template` 找到現在的內容，寫草稿 `.md`，`save <草稿.md> --template`（不加 `--force`）。範本裡的 `{name}`、`{description}` 會換成 profile 的名稱和用途。規則要寫在「## 跨專案記憶」上面，寫在下面的會被拒絕（那一節以下是模型可以改的記憶）。範本只影響之後建立的 profile；既有的 profile 要加，照上一條改它的 CLAUDE.md。
+- **「## 跨專案記憶」一定在**：存 CLAUDE.md 草稿時，那一節不見或是空的，SkillPool 會補上標題和說明，記憶索引區塊也會自己加，草稿不用寫。
 - **記憶可以直接寫**：`memory/` 底下的檔案，以及 CLAUDE.md「## 跨專案記憶」標題以下、記憶索引區塊以外的內容，模型可以直接用 Edit／Write 修改，不用問。SkillPool 的 mod 會擋掉直接改規則區、profile.json、skill 捷徑和記憶索引的動作。
 - **刪除和搬移 skill 要先問**：`rm <name>`、`pool add`、`pool remove` 不加 `--force` 只會說明會做什麼；使用者同意後才加 `--force`。
 - `--force` 的指令會寫 `~/.claude/` 底下的檔案，可能跳出權限確認，或被 auto mode 當成修改設定擋下。被擋時**不要重試或繞過**，把完整指令給使用者自己執行（`! skillpool save <草稿> --name <name> --force`），或請使用者放行後再跑。
@@ -94,7 +99,7 @@ skillpool <子命令> ...
 
 1. `skillpool list --json` 和 `skillpool pool list` 看現有的 profile 和池子。
 2. 弄清楚素材：沒有 doctor 報告時跑 `skillpool check`，需要用量資料就建議使用者先跑 `/skillpool:doctor`。有 doctor 報告就用它的分群和草稿。
-3. 新的 profile：`skillpool new <name> --description "..." --when "..."`，再寫 profile.json 草稿（`skills.use` 等）和 CLAUDE.md 草稿（規則），用 `save` 存。修改：先 Read 現有檔案，在它的基礎上改。
+3. 新的 profile：`skillpool new <name> --description "..." --when "..."`，再寫 profile.json 草稿（`skills.use` 等）。CLAUDE.md 先 Read `new` 建好的那份（它來自預設範本），在它的基礎上寫規則草稿，用 `save` 存；有 doctor 草稿時，把草稿的規則併進這份，不要整份換掉。`save` 印出 `note: the draft has no ... section` 時，代表草稿少了範本的某一節：告訴使用者，除非使用者本來就要拿掉。修改：先 Read 現有檔案，在它的基礎上改。
 4. **存 profile.json 之前**用 `skillpool show --draft <草稿> --name <name>` 檢查：`warning` 要修（池子裡沒有的 skill、找不到的 plugin），`note` 是限制與提醒。
 5. 需要的 skill 還在 `~/.claude/skills` 時，問使用者要不要 `pool add` 搬進池子（副作用：沒用這個 profile 的 session 就看不到它）。
 6. 用 `save` 存（照上面的寫入規則）。想確認實際效果就 `skillpool check <name>`。

@@ -22,6 +22,8 @@ Switching profile = point the link elsewhere, tell the hook (AGENT_PROFILE) and 
     skillpool where <profile> [<folder>]   JSON: where that profile keeps its memory for a folder (default: here)
     skillpool new <name> [--description D] [--when W]
     skillpool save <draft.json|draft.md> [--name N] [--force]
+    skillpool template [--json]            where the default CLAUDE.md for new profiles is (the user may set their own)
+    skillpool save <draft.md> --template [--force]
     skillpool rm <profile> [--force]
     skillpool pool [list] | pool add <skill> [--force] | pool remove <skill> [--force]
     skillpool agents [--dry-run]           regenerate the skillpool-<profile> subagents
@@ -69,8 +71,8 @@ INDEX_START = "<!-- skillpool:memory-index:start -->"
 INDEX_END = "<!-- skillpool:memory-index:end -->"
 MEMORY_HEADING = "## 跨專案記憶"
 GLOBAL_MEMORY = "_global"  # memory/_global/: the profile's cross-project memory; project keys never start with "_"
-SUBCOMMANDS = {"list", "show", "check", "where", "new", "save", "rm", "pool", "agents", "session", "hook", "install-shim",
-               "help"}
+SUBCOMMANDS = {"list", "show", "check", "where", "new", "save", "template", "rm", "pool", "agents", "session", "hook",
+               "install-shim", "help"}
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 INSTRUCTION_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"]
 BUILTIN_MCP = ["claude-in-chrome"]
@@ -326,12 +328,68 @@ def validate(data) -> list[str]:
 # ---------------------------------------------------------------- CLAUDE.md and memory
 
 
+MEMORY_HINT = (f"(每次都要記著、一句話講得完的使用者偏好與糾正。其他跨專案的經驗寫在 "
+               f"`memory/{GLOBAL_MEMORY}/`。模型可以直接更新這一節。)")
+BUILTIN_TEMPLATE = ("# {name} profile\n\n{description}\n\n"
+                    "## 規則\n\n(這個 profile 的做事方式與注意事項。修改請走 `skillpool save`，會先給使用者看 diff。)\n\n"
+                    f"{MEMORY_HEADING}\n\n{MEMORY_HINT}\n")
+HEADING_RE = re.compile(r"^## .*$", re.M)
+
+
+def template_file() -> Path:
+    """The user's own default CLAUDE.md for new profiles; without it, BUILTIN_TEMPLATE."""
+    return SP_HOME / "template" / "CLAUDE.md"
+
+
+def with_memory_section(text: str) -> str:
+    """CLAUDE.md text with a memory section that says where memory goes, and the index markers.
+
+    Whatever a template or a draft holds, a profile's CLAUDE.md keeps that section: the mod lets the model
+    edit below its heading, and SkillPool's index comes after it. An empty or missing section gets the hint;
+    one with content is left alone."""
+    start = text.find(INDEX_START)
+    body, tail = (text[:start], text[start:]) if start >= 0 else (text, "")
+    m = re.search(r"^" + re.escape(MEMORY_HEADING) + r"[ \t]*$", body, re.M)
+    if m is None:
+        body = body.rstrip() + f"\n\n{MEMORY_HEADING}\n\n{MEMORY_HINT}\n"
+    else:
+        nxt = HEADING_RE.search(body, m.end())
+        end = nxt.start() if nxt else len(body)
+        if not body[m.end():end].strip():
+            body = body[:m.end()] + f"\n\n{MEMORY_HINT}\n\n" + body[end:].lstrip("\n")
+    if not tail:
+        tail = f"{INDEX_START}\n{INDEX_END}\n"
+    return body.rstrip() + "\n\n" + tail
+
+
 def claude_md_template(name: str, description: str = "") -> str:
-    return (f"# {name} profile\n\n{description or '(這個 profile 的用途)'}\n\n"
-            "## 規則\n\n(這個 profile 的做事方式與注意事項。修改請走 `skillpool save`，會先給使用者看 diff。)\n\n"
-            f"{MEMORY_HEADING}\n\n(每次都要記著、一句話講得完的使用者偏好與糾正。其他跨專案的經驗寫在 "
-            f"`memory/{GLOBAL_MEMORY}/`。模型可以直接更新這一節。)\n\n"
-            f"{INDEX_START}\n{INDEX_END}\n")
+    f = template_file()
+    raw = f.read_text(encoding="utf-8") if f.is_file() else BUILTIN_TEMPLATE
+    text = raw.replace("{name}", name).replace("{description}", description or "(這個 profile 的用途)")
+    return with_memory_section(text)
+
+
+def template_sections() -> list[str]:
+    """The `## ` headings of the user's template, above the memory section (empty without a template)."""
+    f = template_file()
+    if not f.is_file():
+        return []
+    text = f.read_text(encoding="utf-8")
+    cut = text.find(MEMORY_HEADING)
+    return [h.strip() for h in HEADING_RE.findall(text[:cut] if cut >= 0 else text)]
+
+
+def template_refusal(text: str) -> str | None:
+    """Why a template draft is refused: rules below the memory heading would be memory the model may edit."""
+    if INDEX_START in text or INDEX_END in text:
+        return "a template does not hold the memory index markers; SkillPool adds them to each profile"
+    m = re.search(r"^" + re.escape(MEMORY_HEADING) + r"[ \t]*$", text, re.M)
+    if m is not None:
+        below = [h for h in HEADING_RE.findall(text[m.end():])]
+        if below:
+            return (f"the sections {', '.join(below)} come after {MEMORY_HEADING}: everything below that heading "
+                    "is memory the model may edit; put rules above it")
+    return None
 
 
 def strip_index(text: str) -> str:
@@ -1359,7 +1417,11 @@ def cmd_save(draft: Path, name: str | None, force: bool) -> int:
             raise UserError("saving a CLAUDE.md draft needs --name <profile>")
         profile = get_profile(name)
         md = profile["dir"] / "CLAUDE.md"
-        new = draft.read_text(encoding="utf-8")
+        new = with_memory_section(draft.read_text(encoding="utf-8"))
+        missing = [h for h in template_sections() if not re.search(r"^" + re.escape(h) + r"[ \t]*$", new, re.M)]
+        if missing:
+            out(f"note: the draft has no {', '.join(missing)} section, which the user's template "
+                f"({fwd(template_file())}) gives every new profile. Tell the user, unless they meant to drop it.")
         if md.is_file():
             # the memory index is SkillPool's own: the diff and the write leave it to update_index()
             done = write_or_diff(md, md.read_text(encoding="utf-8"), new, f"{name}-CLAUDE.md", force, strip_index)
@@ -1389,6 +1451,45 @@ def cmd_save(draft: Path, name: str | None, force: bool) -> int:
     out(f"saved: {fwd(path)}")
     if data.get("agent") is not False:
         write_agents(only=name)
+    return 0
+
+
+def cmd_template(as_json: bool) -> int:
+    """Where the default CLAUDE.md for new profiles is; without the user's own, the built-in one is written
+    to the run folder to start a draft from."""
+    f = template_file()
+    custom = f.is_file()
+    if custom:
+        text_at = f
+    else:
+        RUN_DIR.mkdir(parents=True, exist_ok=True)
+        text_at = RUN_DIR / "template-default.md"
+        text_at.write_text(BUILTIN_TEMPLATE, encoding="utf-8")
+    info = {"path": fwd(f), "custom": custom, "text": fwd(text_at)}
+    if as_json:
+        out(json.dumps(info))
+        return 0
+    whose = "the user's own" if custom else "not there: the built-in one is used"
+    out(f"template: {info['path']} ({whose})")
+    out(f"text: {info['text']}")
+    out("change it: write a draft, then `skillpool save <draft.md> --template` ({name} and {description} are filled in)")
+    return 0
+
+
+def cmd_save_template(draft: Path, force: bool) -> int:
+    """The default CLAUDE.md for new profiles. New: written directly. Existing: a diff for the user, unless --force."""
+    new = draft.read_text(encoding="utf-8")
+    why = template_refusal(new)
+    if why:
+        raise UserError(f"template not saved: {why}")
+    f = template_file()
+    if f.is_file():
+        done = write_or_diff(f, f.read_text(encoding="utf-8"), new, "template-CLAUDE.md", force)
+        if done is not None:
+            return done
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(new, encoding="utf-8")
+    out(f"saved: {fwd(f)} (new profiles start from it; existing ones are not changed)")
     return 0
 
 
@@ -1662,10 +1763,20 @@ def main(argv: list[str]) -> int:
             return cmd_new(rest[0], desc, when)
         if first == "save":
             force = take_flag(rest, "--force")
+            template = take_flag(rest, "--template")
             name = take_value(rest, "--name")
             if len(rest) != 1:
-                raise UserError("usage: skillpool save <draft.json|draft.md> [--name N] [--force]")
+                raise UserError("usage: skillpool save <draft.json|draft.md> [--name N] [--force]"
+                                " | save <draft.md> --template [--force]")
+            if template:
+                if name or Path(rest[0]).suffix.lower() != ".md":
+                    raise UserError("usage: skillpool save <draft.md> --template [--force]")
+                return cmd_save_template(Path(rest[0]), force)
             return cmd_save(Path(rest[0]), name, force)
+        if first == "template":
+            if rest:
+                raise UserError("usage: skillpool template [--json]")
+            return cmd_template(as_json)
         if first == "rm":
             force = take_flag(rest, "--force")
             if len(rest) != 1:

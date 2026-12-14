@@ -312,14 +312,14 @@ def test_a_worktree_keeps_its_main_checkouts_memory():
     assert "git worktree" not in hook_output({"AGENT_PROFILE": "docs"}, {"cwd": str(main)})["additionalContext"]
 
 
-def test_where_names_a_profiles_memory_for_a_folder_without_making_it(capsys):
+def test_where_names_a_profiles_memory_for_a_folder_without_making_it():
     home = fresh_home()
     app = project(home)
     quiet(sp.cmd_new, "docs", "Docs work", None)
     prof = sp.get_profile("docs")
-    capsys.readouterr()
-    assert sp.main(["where", "docs", str(app / "src")]) == 0
-    got = json.loads(capsys.readouterr().out)
+    code, text = captured(sp.main, ["where", "docs", str(app / "src")])
+    assert code == 0
+    got = json.loads(text)
     assert got["project_memory"] == str(sp.memory_dir(prof, app))
     assert got["global_memory"] == str(sp.global_memory_dir(prof))
     assert got["claude_md"] == str(prof["dir"] / "CLAUDE.md")
@@ -362,6 +362,75 @@ def test_cross_project_memory_is_an_index_every_project_gets():
     sp.update_index(prof)
     assert f"memory/{sp.GLOBAL_MEMORY}/" in (prof["dir"] / "CLAUDE.md").read_text(encoding="utf-8")
     assert sp.GLOBAL_MEMORY in sp.claude_md_template("x")
+
+
+def captured(fn, *args) -> tuple[int, str]:
+    """Run a command function and return its exit code and console output."""
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        code = fn(*args)
+    return code, buf.getvalue()
+
+
+def test_every_claude_md_keeps_a_memory_section_that_says_where_memory_goes():
+    head = sp.MEMORY_HEADING
+    # missing: added, with the hint, above the index markers
+    text = sp.with_memory_section("# x\n\n## Rules\n\n- be kind\n")
+    assert text.index("## Rules") < text.index(head) < text.index(sp.MEMORY_HINT) < text.index(sp.INDEX_START)
+    # empty, even when another heading follows: the hint goes in, the next section stays
+    text = sp.with_memory_section(f"# x\n\n{head}\n\n## Later\n\nkeep\n")
+    assert text.index(head) < text.index(sp.MEMORY_HINT) < text.index("## Later") and "keep" in text
+    # with memory in it: left alone, and an index that is there is kept as it is
+    kept = f"# x\n\n{head}\n\n- prefers tabs\n\n{sp.INDEX_START}\nrows\n{sp.INDEX_END}\n"
+    assert sp.with_memory_section(kept) == kept
+    # a profile saved from a draft without the section still gets it
+    fresh_home()
+    quiet(sp.cmd_new, "docs", "Docs work", None)
+    draft = sp.SP_HOME / "draft.md"
+    draft.write_text("# docs profile\n\n## Rules\n\n- short answers\n", encoding="utf-8")
+    assert quiet(sp.cmd_save, draft, "docs", True) == 0
+    md = (sp.PROFILES / "docs" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert sp.MEMORY_HINT in md and "short answers" in md and "memory/_global/" in md
+
+
+def test_the_user_sets_the_default_claude_md_for_new_profiles():
+    fresh_home()
+    code, text = captured(sp.cmd_template, True)
+    info = json.loads(text)
+    assert code == 0 and info["custom"] is False and not Path(info["path"]).exists()
+    assert Path(info["text"]).read_text(encoding="utf-8") == sp.BUILTIN_TEMPLATE
+    draft = sp.SP_HOME / "template-draft.md"
+    # refused: a rule below the memory heading would be memory the model may edit
+    draft.write_text(f"# {{name}}\n\n{sp.MEMORY_HEADING}\n\n## Shared rule\n", encoding="utf-8")
+    try:
+        sp.cmd_save_template(draft, False)
+        raise AssertionError("a rule below the memory heading was saved")
+    except sp.UserError as e:
+        assert "Shared rule" in str(e)
+    draft.write_text("# {name} profile\n\n{description}\n\n## Rules\n\n## Shared rule\n\n- look it up first\n",
+                     encoding="utf-8")
+    assert quiet(sp.cmd_save_template, draft, False) == 0
+    assert sp.template_sections() == ["## Rules", "## Shared rule"]
+    # a new profile starts from it, with its name filled in and the memory section SkillPool needs
+    quiet(sp.cmd_new, "docs", "Docs work", None)
+    md = (sp.PROFILES / "docs" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert md.startswith("# docs profile\n\nDocs work") and "- look it up first" in md
+    assert md.index("## Shared rule") < md.index(sp.MEMORY_HEADING) < md.index(sp.MEMORY_HINT)
+    assert sp.INDEX_START in md and "memory/_global/" in md
+    # a draft that drops a section of the template says so
+    plain = sp.SP_HOME / "plain.md"
+    plain.write_text("# docs profile\n\n## Rules\n\n- short answers\n", encoding="utf-8")
+    code, text = captured(sp.cmd_save, plain, "docs", False)
+    assert code == 3 and "## Shared rule" in text
+    # changing the template is shown as a diff first; profiles made before keep their CLAUDE.md
+    draft.write_text("# {name} profile\n\n## Rules\n\n## Other rule\n", encoding="utf-8")
+    assert quiet(sp.cmd_save_template, draft, False) == 3
+    assert quiet(sp.cmd_save_template, draft, True) == 0
+    assert "## Other rule" in sp.template_file().read_text(encoding="utf-8")
+    assert "## Shared rule" in (sp.PROFILES / "docs" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert json.loads(captured(sp.cmd_template, True)[1])["custom"] is True
 
 
 if __name__ == "__main__":
